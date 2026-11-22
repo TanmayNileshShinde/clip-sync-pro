@@ -42,7 +42,15 @@ export const Footer: React.FC = () => {
       {/* Copyright and links */}
       <div className="footer-meta">
         <p>
-          &copy; 2026 <strong>ClipSync PRO</strong> &middot; Fast, Private, Cross-Device Temporary Shared Clipboard
+          &copy; 2026 <strong>ClipSync PRO</strong> &middot; Fast, Private, Cross-Device Temporary Shared Clipboard &middot; Engineered by{' '}
+          <a
+            href="https://tanmayshinde.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: '#818cf8', textDecoration: 'underline' }}
+          >
+            Tanmay Shinde
+          </a>
         </p>
       </div>
     </footer>

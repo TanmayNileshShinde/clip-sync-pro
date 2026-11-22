@@ -1,11 +1,20 @@
 {
-  "name": "ClipSync Pro",
-  "short_name": "ClipSync",
-  "description": "Universal end-to-end encrypted cross-device clipboard & document suite",
+  "id": "https://clipsyncpro.tanmayshinde.com/",
+  "name": "ClipSync Pro - Encrypted Cross-Device Clipboard",
+  "short_name": "ClipSync Pro",
+  "description": "Universal end-to-end encrypted cross-device clipboard & file transfer suite with client-side AES-GCM 256 encryption",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "portrait-primary",
   "background_color": "#0f172a",
   "theme_color": "#0f172a",
+  "lang": "en",
+  "categories": [
+    "utilities",
+    "productivity",
+    "security"
+  ],
   "icons": [
     {
       "src": "/favicon.svg",

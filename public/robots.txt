@@ -1,0 +1,10 @@
+# robots.txt for https://clipsyncpro.tanmayshinde.com/
+User-agent: *
+Allow: /
+
+# Disallow internal backend API endpoints from crawling
+Disallow: /api/
+
+# Host and Sitemap directives
+Host: https://clipsyncpro.tanmayshinde.com
+Sitemap: https://clipsyncpro.tanmayshinde.com/sitemap.xml
