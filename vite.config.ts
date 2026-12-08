@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const CODE_REGEX = /^[a-zA-Z0-9_-]{3,24}$/
+const CODE_REGEX = /^\d{6}$/
 const DEV_STORE_PATH = path.resolve(process.cwd(), '.clips-dev-store.json')
 
 function loadDevClips(map: Map<string, ClipPayload>) {
@@ -115,7 +115,7 @@ function clipApiPlugin(): Plugin {
               if (code && !CODE_REGEX.test(code)) {
                 res.statusCode = 400
                 res.setHeader('Content-Type', 'application/json')
-                res.end(JSON.stringify({ success: false, error: 'Code must be 3–24 characters (letters, numbers, - or _)' }))
+                res.end(JSON.stringify({ success: false, error: 'Custom code must be exactly 6 digits (0-9)' }))
                 return
               }
 
@@ -174,7 +174,7 @@ function clipApiPlugin(): Plugin {
           res.setHeader('Content-Type', 'application/json')
           if (!code || !CODE_REGEX.test(code)) {
             res.statusCode = 400
-            res.end(JSON.stringify({ success: false, error: 'Please provide a valid code (3–24 letters, numbers, - or _)' }))
+            res.end(JSON.stringify({ success: false, error: 'Please provide a valid 6-digit code' }))
             return
           }
 

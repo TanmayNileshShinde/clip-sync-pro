@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const CODE_REGEX = /^[a-zA-Z0-9_-]{3,24}$/
+const CODE_REGEX = /^\d{6}$/
 const TMP_STORE_DIR = '/tmp/clipsync-store'
 
 function isValidCode(code: string): boolean {
@@ -10,7 +10,7 @@ function isValidCode(code: string): boolean {
 }
 
 function normalizeCode(code: string): string {
-  return code.trim().toLowerCase()
+  return code.trim()
 }
 
 function saveToTmp(code: string, clip: ClipPayload) {
@@ -183,7 +183,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (code && !isValidCode(code)) {
         return res.status(400).json({
           success: false,
-          error: 'Code must be 3–24 characters using letters, numbers, - or _',
+          error: 'Code must be a 6-digit numeric code',
         })
       }
 
@@ -248,7 +248,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!codeParam || !isValidCode(codeParam)) {
       return res.status(400).json({
         success: false,
-        error: 'Please provide a valid code (3–24 letters, numbers, - or _)',
+        error: 'Please provide a valid 6-digit numeric code',
       })
     }
 

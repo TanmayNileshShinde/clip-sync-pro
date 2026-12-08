@@ -366,7 +366,7 @@ export const SendCard: React.FC<SendCardProps> = ({ onClipCreated }) => {
     const normalizedCustom = normalizeClipCode(customCode)
     if (normalizedCustom && !isValidClipCode(normalizedCustom)) {
       playErrorSound()
-      showFeedback('Custom code must be 3–24 characters (letters, numbers, - or _).', 'error')
+      showFeedback('Custom code must be exactly 6 digits (0-9).', 'error')
       return
     }
 
@@ -845,21 +845,22 @@ export const SendCard: React.FC<SendCardProps> = ({ onClipCreated }) => {
         </div>
       </div>
 
-      {/* Custom / Fixed Easy Code Row */}
+      {/* Custom 6-Digit Code Row */}
       <div className="password-input-row" style={{ marginTop: '0.75rem' }}>
         <div className="password-field">
           <Sparkles size={15} className="field-icon" />
           <input
             type="text"
-            maxLength={24}
-            placeholder="Custom fixed code (optional, e.g. notes or 1234)"
+            inputMode="numeric"
+            maxLength={6}
+            placeholder="Custom 6-digit code (optional, e.g. 123456)"
             value={customCode}
-            onChange={(e) => setCustomCode(e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''))}
+            onChange={(e) => setCustomCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
             className="styled-input"
           />
         </div>
         <span className="password-hint">
-          Leave blank for random 6-digit code, or type your own easy code (stays valid after closing this tab).
+          Leave blank for random 6-digit code, or type your own 6-digit fixed code (stays valid after closing this tab).
         </span>
       </div>
 

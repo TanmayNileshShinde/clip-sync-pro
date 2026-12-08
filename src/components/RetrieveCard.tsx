@@ -36,14 +36,15 @@ interface RetrieveCardProps {
 }
 
 export const RetrieveCard: React.FC<RetrieveCardProps> = ({ initialCode = '' }) => {
-  const [codeInput, setCodeInput] = useState<string>(() => {
+  const [digits, setDigits] = useState<string[]>(() => {
     let target = normalizeClipCode(initialCode)
     if (!target && typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search)
       const codeFromUrl = params.get('code')
       if (codeFromUrl && isValidClipCode(codeFromUrl)) target = normalizeClipCode(codeFromUrl)
     }
-    return isValidClipCode(target) ? target : ''
+    if (isValidClipCode(target)) return target.split('')
+    return ['', '', '', '', '', '']
   })
   const [isLoading, setIsLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -78,7 +79,7 @@ export const RetrieveCard: React.FC<RetrieveCardProps> = ({ initialCode = '' }) 
   const [copiedText, setCopiedText] = useState(false)
   const [copiedImageId, setCopiedImageId] = useState<string | null>(null)
 
-  const codeInputRef = useRef<HTMLInputElement | null>(null)
+  const inputRefs = useRef<(HTMLInputElement | null)[]>([])
 
   // convert heic
   const normalizeAttachments = useCallback(async (items: ClipAttachment[]) => {
@@ -112,7 +113,7 @@ export const RetrieveCard: React.FC<RetrieveCardProps> = ({ initialCode = '' }) 
   const executeRetrieve = useCallback(async (rawCode: string) => {
     const code = normalizeClipCode(rawCode)
     if (!isValidClipCode(code)) {
-      setErrorMsg('Please enter a valid code (3–24 letters, numbers, - or _)')
+      setErrorMsg('Please enter a complete 6-digit numeric code')
       playErrorSound()
       return
     }
@@ -164,22 +165,23 @@ export const RetrieveCard: React.FC<RetrieveCardProps> = ({ initialCode = '' }) 
     }
   }, [normalizeAttachments])
 
-  // auto fetch when standard 6-digit numeric code is entered
+  // auto fetch
   useEffect(() => {
-    if (/^\d{6}$/.test(codeInput)) {
+    const code = digits.join('')
+    if (code.length === 6 && !digits.includes('')) {
       const timer = setTimeout(() => {
-        executeRetrieve(codeInput)
-      }, 60)
+        executeRetrieve(code)
+      }, 50)
       return () => clearTimeout(timer)
     }
-  }, [codeInput, executeRetrieve])
+  }, [digits, executeRetrieve])
 
   // sync code
   useEffect(() => {
     const clean = normalizeClipCode(initialCode)
     if (isValidClipCode(clean)) {
       const timer = setTimeout(() => {
-        setCodeInput(clean)
+        setDigits(clean.split(''))
         executeRetrieve(clean)
       }, 0)
       return () => clearTimeout(timer)
@@ -192,7 +194,7 @@ export const RetrieveCard: React.FC<RetrieveCardProps> = ({ initialCode = '' }) 
       const customEvent = e as CustomEvent<string>
       const clean = normalizeClipCode(customEvent.detail || '')
       if (isValidClipCode(clean)) {
-        setCodeInput(clean)
+        setDigits(clean.split(''))
         executeRetrieve(clean)
       }
     }
@@ -200,9 +202,45 @@ export const RetrieveCard: React.FC<RetrieveCardProps> = ({ initialCode = '' }) 
     return () => window.removeEventListener('clipsync:load-code', handleLoadCode)
   }, [executeRetrieve])
 
-  const handleCodeChange = (val: string) => {
-    const cleaned = val.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)
-    setCodeInput(cleaned)
+  // digit input
+  const handleDigitChange = (index: number, val: string) => {
+    if (val.length > 1) {
+      const cleaned = val.replace(/\D/g, '').slice(0, 6)
+      if (cleaned) {
+        const newDigits = [...digits]
+        for (let i = 0; i < 6; i++) {
+          newDigits[i] = cleaned[i] || ''
+        }
+        setDigits(newDigits)
+        if (cleaned.length === 6) {
+          executeRetrieve(cleaned)
+        } else {
+          inputRefs.current[Math.min(cleaned.length, 5)]?.focus()
+        }
+        return
+      }
+    }
+
+    const digit = val.slice(-1).replace(/\D/g, '')
+    const newDigits = [...digits]
+    newDigits[index] = digit
+    setDigits(newDigits)
+
+    if (digit && index < 5) {
+      inputRefs.current[index + 1]?.focus()
+    }
+
+    const fullCode = newDigits.join('')
+    if (fullCode.length === 6 && !newDigits.includes('')) {
+      executeRetrieve(fullCode)
+    }
+  }
+
+  // backspace nav
+  const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace' && !digits[index] && index > 0) {
+      inputRefs.current[index - 1]?.focus()
+    }
   }
 
   // paste code
@@ -211,11 +249,17 @@ export const RetrieveCard: React.FC<RetrieveCardProps> = ({ initialCode = '' }) 
     try {
       if (navigator.clipboard?.readText) {
         const text = await navigator.clipboard.readText()
-        const cleaned = normalizeClipCode(text).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)
+        const cleaned = text.replace(/\D/g, '').slice(0, 6)
         if (cleaned.length > 0) {
-          setCodeInput(cleaned)
-          if (isValidClipCode(cleaned)) {
+          const newDigits = ['', '', '', '', '', '']
+          for (let i = 0; i < 6; i++) {
+            newDigits[i] = cleaned[i] || ''
+          }
+          setDigits(newDigits)
+          if (cleaned.length === 6) {
             executeRetrieve(cleaned)
+          } else {
+            inputRefs.current[cleaned.length]?.focus()
           }
           playSuccessSound()
         }
@@ -349,14 +393,14 @@ export const RetrieveCard: React.FC<RetrieveCardProps> = ({ initialCode = '' }) 
   // reset state
   const handleReset = () => {
     playClickSound()
-    setCodeInput('')
+    setDigits(['', '', '', '', '', ''])
     setRetrievedClip(null)
     setRetrievedText(null)
     setRetrievedAttachments([])
     setErrorMsg(null)
     setRequiresPassword(false)
     setPasswordInput('')
-    codeInputRef.current?.focus()
+    inputRefs.current[0]?.focus()
   }
 
   const hasData = Boolean(retrievedText) || retrievedAttachments.length > 0
@@ -376,34 +420,38 @@ export const RetrieveCard: React.FC<RetrieveCardProps> = ({ initialCode = '' }) 
       <div className="retrieve-header-banner">
         <KeyRound className="header-key-icon" size={24} />
         <div>
-          <h3>Enter Retrieval Code</h3>
-          <p>Enter a 6-digit code or your custom easy code (e.g. notes, 1234)</p>
+          <h3>Enter 6-Digit Retrieval Code</h3>
+          <p>Retrieve text notes, code, photos, and files sent from any device</p>
         </div>
       </div>
 
-      {/* Universal code input (6-digit or custom easy code) */}
+      {/* Segmented 6-digit input boxes */}
       <div className="digits-input-wrapper">
-        <div className="password-field" style={{ maxWidth: '380px', margin: '0 auto 1rem' }}>
-          <KeyRound size={16} className="field-icon" />
-          <input
-            ref={codeInputRef}
-            type="text"
-            maxLength={24}
-            className="styled-input"
-            style={{ textAlign: 'center', fontFamily: 'monospace', fontSize: '1.1rem', letterSpacing: '0.08em' }}
-            value={codeInput}
-            onChange={(e) => handleCodeChange(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && executeRetrieve(codeInput)}
-            placeholder="e.g. 482910 or notes"
-          />
+        <div className="digits-boxes-row">
+          {digits.map((digit, idx) => (
+            <input
+              key={idx}
+              ref={(el) => {
+                inputRefs.current[idx] = el
+              }}
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              className={`digit-cell ${digit ? 'filled' : ''}`}
+              value={digit}
+              onChange={(e) => handleDigitChange(idx, e.target.value)}
+              onKeyDown={(e) => handleKeyDown(idx, e)}
+              placeholder="•"
+            />
+          ))}
         </div>
 
         <div className="retrieve-btn-group">
           <button
             type="button"
             className="btn-retrieve-action"
-            disabled={isLoading || !isValidClipCode(codeInput)}
-            onClick={() => executeRetrieve(codeInput)}
+            disabled={isLoading || digits.join('').length !== 6}
+            onClick={() => executeRetrieve(digits.join(''))}
           >
             {isLoading ? (
               <>
@@ -439,7 +487,7 @@ export const RetrieveCard: React.FC<RetrieveCardProps> = ({ initialCode = '' }) 
             <Camera size={14} /> Scan QR
           </button>
 
-          {(codeInput.length > 0 || retrievedClip) && (
+          {(digits.some((d) => d !== '') || retrievedClip) && (
             <button type="button" className="btn-retrieve-clear" onClick={handleReset}>
               <RefreshCw size={14} /> Clear
             </button>
@@ -860,7 +908,7 @@ export const RetrieveCard: React.FC<RetrieveCardProps> = ({ initialCode = '' }) 
         onClose={() => setIsQrScannerOpen(false)}
         onCodeScanned={(code) => {
           const clean = normalizeClipCode(code)
-          setCodeInput(clean)
+          setDigits(clean.split(''))
           executeRetrieve(clean)
         }}
       />

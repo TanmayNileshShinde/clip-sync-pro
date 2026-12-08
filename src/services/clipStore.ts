@@ -169,10 +169,10 @@ export function clearAllHistory(): void {
   }
 }
 
-export const CLIP_CODE_REGEX = /^[a-zA-Z0-9_-]{3,24}$/
+export const CLIP_CODE_REGEX = /^\d{6}$/
 
 export function normalizeClipCode(code: string): string {
-  return code.trim().toLowerCase()
+  return code.trim()
 }
 
 export function isValidClipCode(code: string): boolean {
@@ -346,7 +346,7 @@ async function fetchViaPeer(code: string, timeoutMs = 3500): Promise<ClipItem | 
 export async function sendClip(clipData: Omit<ClipItem, 'createdAt'>): Promise<ClipItem> {
   const normalizedCode = normalizeClipCode(clipData.code)
   if (!isValidClipCode(normalizedCode)) {
-    throw new Error('Code must be 3–24 characters using letters, numbers, - or _')
+    throw new Error('Code must be exactly 6 digits (0-9)')
   }
 
   const fullClip: ClipItem = {
@@ -416,7 +416,7 @@ export async function sendClip(clipData: Omit<ClipItem, 'createdAt'>): Promise<C
 export async function retrieveClip(code: string): Promise<ClipItem> {
   const cleanCode = normalizeClipCode(code)
   if (!cleanCode || !isValidClipCode(cleanCode)) {
-    throw new Error('Please enter a valid code (3–24 letters, numbers, - or _)')
+    throw new Error('Please enter a valid 6-digit numeric code')
   }
 
   // local lookup
