@@ -412,32 +412,64 @@ export async function sendClip(clipData: Omit<ClipItem, 'createdAt'>): Promise<C
   return localOnlyClip
 }
 
-// Retrieve Clip by 6-digit or custom easy code
+// Retrieve Clip by 6-digit code (cloud-first so reused fixed codes always fetch latest version)
 export async function retrieveClip(code: string): Promise<ClipItem> {
   const cleanCode = normalizeClipCode(code)
   if (!cleanCode || !isValidClipCode(cleanCode)) {
     throw new Error('Please enter a valid 6-digit numeric code')
   }
 
-  // local lookup
+  // 1. Cloud fetch first (works even when host/sender tab is closed & guarantees latest version on reused codes)
+  try {
+    const res = await fetch(`/api/clip/${encodeURIComponent(cleanCode)}`)
+    if (res.ok) {
+      const data = await res.json()
+      if (data.success && data.clip) {
+        if (!data.clip.burnAfterRead) {
+          saveLocalClip(data.clip)
+        } else {
+          removeLocalClip(cleanCode)
+        }
+        addClipHistory(data.clip, 'received')
+        return data.clip
+      }
+    }
+  } catch {
+    // peer / offline fallback
+  }
+
+  // 2. P2P direct (supports >4.2MB payloads while host tab is open)
+  try {
+    const p2pClip = await fetchViaPeer(cleanCode, 1500)
+    if (p2pClip) {
+      if (!p2pClip.burnAfterRead) {
+        saveLocalClip(p2pClip)
+      }
+      addClipHistory(p2pClip, 'received')
+      return p2pClip
+    }
+  } catch {
+    // offline fallback
+  }
+
+  // 3. LocalStorage fallback (non-burned, unexpired clips)
   const localClips = getLocalClips()
   const localClip = localClips[cleanCode]
   if (localClip) {
-    if (localClip.expiresAt > 0 && localClip.expiresAt < Date.now()) {
+    if ((localClip.expiresAt > 0 && localClip.expiresAt < Date.now()) || localClip.burnAfterRead) {
       removeLocalClip(cleanCode)
     } else {
       return localClip
     }
   }
 
-  // history lookup
+  // 4. History metadata fallback
   const history = getClipHistory()
   const historyItem = history.find((h) => normalizeClipCode(h.code) === cleanCode)
   if (historyItem) {
     if (historyItem.clipData && (!historyItem.clipData.expiresAt || historyItem.clipData.expiresAt > Date.now())) {
       return historyItem.clipData
     }
-    // restore meta
     if (historyItem.preview || historyItem.name) {
       const reconstructed: ClipItem = {
         code: historyItem.code,
@@ -454,33 +486,6 @@ export async function retrieveClip(code: string): Promise<ClipItem> {
       }
       return reconstructed
     }
-  }
-
-  // cloud fetch (works even when host/sender tab is closed)
-  try {
-    const res = await fetch(`/api/clip/${encodeURIComponent(cleanCode)}`)
-    if (res.ok) {
-      const data = await res.json()
-      if (data.success && data.clip) {
-        saveLocalClip(data.clip)
-        addClipHistory(data.clip, 'received')
-        return data.clip
-      }
-    }
-  } catch {
-    // peer fallback
-  }
-
-  // p2p direct
-  try {
-    const p2pClip = await fetchViaPeer(cleanCode, 1500)
-    if (p2pClip) {
-      saveLocalClip(p2pClip)
-      addClipHistory(p2pClip, 'received')
-      return p2pClip
-    }
-  } catch {
-    // fall through
   }
 
   throw new Error('No active clip found for code: ' + cleanCode)

@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { generateRandomCode, isValidClipCode, normalizeClipCode } from '../src/services/clipStore'
+import { describe, it, expect, vi } from 'vitest'
+import { generateRandomCode, isValidClipCode, normalizeClipCode, retrieveClip } from '../src/services/clipStore'
 
 describe('Clip Utilities & Store', () => {
   it('generates a 6-digit numeric pairing code', () => {
@@ -28,5 +28,29 @@ describe('Clip Utilities & Store', () => {
     expect(isValidClipCode('1234')).toBe(false)
     expect(isValidClipCode('notes')).toBe(false)
     expect(isValidClipCode('1234567')).toBe(false)
+  })
+
+  it('retrieves latest cloud version first when same 6-digit code is reused', async () => {
+    const latestClip = {
+      code: '123456',
+      type: 'text',
+      content: 'Updated clip content',
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 3600_000,
+    }
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: true, clip: latestClip }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    )
+
+    try {
+      const result = await retrieveClip('123456')
+      expect(result.content).toBe('Updated clip content')
+      expect(fetchSpy).toHaveBeenCalledWith('/api/clip/123456')
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 })
