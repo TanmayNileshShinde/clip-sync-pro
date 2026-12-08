@@ -27,7 +27,7 @@ import confetti from 'canvas-confetti'
 import type { ClipItem, ClipType, ClipAttachment } from '../types/clipboard'
 import { encryptPayload } from '../utils/crypto'
 import { playClickSound, playSuccessSound, playErrorSound } from '../utils/sound'
-import { generateRandomCode, sendClip } from '../services/clipStore'
+import { generateRandomCode, isValidClipCode, normalizeClipCode, sendClip } from '../services/clipStore'
 import { isImageFile, optimizeImageAttachment } from '../utils/imageOptimizer'
 import { ImageLightboxModal } from './ImageLightboxModal'
 import { VoiceRecorderModal } from './VoiceRecorderModal'
@@ -45,6 +45,7 @@ export const SendCard: React.FC<SendCardProps> = ({ onClipCreated }) => {
   const [burnAfterRead, setBurnAfterRead] = useState(false)
   const [isEncrypted, setIsEncrypted] = useState(false)
   const [password, setPassword] = useState('')
+  const [customCode, setCustomCode] = useState('')
   const [expiryHours, setExpiryHours] = useState<number>(24) // 24 hours default
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false)
 
@@ -362,10 +363,17 @@ export const SendCard: React.FC<SendCardProps> = ({ onClipCreated }) => {
       return
     }
 
+    const normalizedCustom = normalizeClipCode(customCode)
+    if (normalizedCustom && !isValidClipCode(normalizedCustom)) {
+      playErrorSound()
+      showFeedback('Custom code must be 3–24 characters (letters, numbers, - or _).', 'error')
+      return
+    }
+
     setIsLoading(true)
 
     try {
-      const code = generateRandomCode()
+      const code = normalizedCustom || generateRandomCode()
       const hasText = !!textContent.trim()
       const hasAttachments = attachments.length > 0
 
@@ -837,6 +845,24 @@ export const SendCard: React.FC<SendCardProps> = ({ onClipCreated }) => {
         </div>
       </div>
 
+      {/* Custom / Fixed Easy Code Row */}
+      <div className="password-input-row" style={{ marginTop: '0.75rem' }}>
+        <div className="password-field">
+          <Sparkles size={15} className="field-icon" />
+          <input
+            type="text"
+            maxLength={24}
+            placeholder="Custom fixed code (optional, e.g. notes or 1234)"
+            value={customCode}
+            onChange={(e) => setCustomCode(e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''))}
+            className="styled-input"
+          />
+        </div>
+        <span className="password-hint">
+          Leave blank for random 6-digit code, or type your own easy code (stays valid after closing this tab).
+        </span>
+      </div>
+
       {/* Password input if encryption is enabled */}
       {isEncrypted && (
         <div className="password-input-row">
@@ -888,7 +914,9 @@ export const SendCard: React.FC<SendCardProps> = ({ onClipCreated }) => {
             <>
               <Sparkles size={18} className="btn-sparkle" />
               <span>
-                Generate 6-Digit Code &amp; QR
+                {customCode.trim()
+                  ? `Save to Code "${normalizeClipCode(customCode)}" & QR`
+                  : 'Generate 6-Digit Code & QR'}
                 {attachments.length > 0 ? ` (${attachments.length} attachment${attachments.length > 1 ? 's' : ''})` : ''}
               </span>
               <span className="kbd-hint">Ctrl + Enter</span>

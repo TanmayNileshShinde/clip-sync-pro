@@ -19,6 +19,8 @@ export interface ClipItem {
   mimeType?: string
   isEncrypted?: boolean
   burnAfterRead?: boolean
+  cloudSaved?: boolean
+  storageMode?: 'redis' | 'memory' | 'local'
   expiresAt: number
   createdAt: number
 }

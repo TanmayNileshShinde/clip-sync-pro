@@ -1,4 +1,45 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const CODE_REGEX = /^[a-zA-Z0-9_-]{3,24}$/
+const TMP_STORE_DIR = '/tmp/clipsync-store'
+
+function isValidCode(code: string): boolean {
+  return CODE_REGEX.test(code)
+}
+
+function normalizeCode(code: string): string {
+  return code.trim().toLowerCase()
+}
+
+function saveToTmp(code: string, clip: ClipPayload) {
+  try {
+    fs.mkdirSync(TMP_STORE_DIR, { recursive: true })
+    fs.writeFileSync(path.join(TMP_STORE_DIR, `${code}.json`), JSON.stringify(clip), 'utf-8')
+  } catch {
+    // ignore tmp write errors
+  }
+}
+
+function getFromTmp(code: string): ClipPayload | null {
+  try {
+    const file = path.join(TMP_STORE_DIR, `${code}.json`)
+    if (!fs.existsSync(file)) return null
+    return JSON.parse(fs.readFileSync(file, 'utf-8')) as ClipPayload
+  } catch {
+    return null
+  }
+}
+
+function deleteFromTmp(code: string) {
+  try {
+    const file = path.join(TMP_STORE_DIR, `${code}.json`)
+    if (fs.existsSync(file)) fs.unlinkSync(file)
+  } catch {
+    // ignore
+  }
+}
 
 export const config = {
   api: {
@@ -136,10 +177,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === 'POST') {
     try {
       const data = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as Partial<ClipPayload>
-      let code = data.code?.trim() || ''
+      let code = data.code ? normalizeCode(data.code) : ''
 
-      // validate code
-      if (!code || !/^\d{6}$/.test(code)) {
+      // validate custom or random code
+      if (code && !isValidCode(code)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Code must be 3–24 characters using letters, numbers, - or _',
+        })
+      }
+
+      if (!code) {
         do {
           code = Math.floor(100000 + Math.random() * 900000).toString()
         } while (memoryClips.has(code))
@@ -167,40 +215,53 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         createdAt: Date.now(),
       }
 
-      // memory save
+      // memory + tmp + redis save
       memoryClips.set(code, clip)
+      saveToTmp(code, clip)
 
       // redis save
       const ttlSec = Math.max(60, Math.floor((expiresAt - Date.now()) / 1000))
       await saveToRedis(`clip:${code}`, clip, ttlSec)
 
-      return res.status(200).json({ success: true, code, clip })
+      return res.status(200).json({
+        success: true,
+        code,
+        clip,
+        storageMode: redisUrl && redisToken ? 'redis' : 'memory',
+      })
     } catch (err: unknown) {
       return res.status(400).json({ success: false, error: (err as Error)?.message || 'Invalid payload' })
     }
   }
 
   // extract code
-  let codeParam = (req.query.code as string)?.trim() || ''
+  let codeParam = (req.query.code as string) ? normalizeCode(req.query.code as string) : ''
   if (!codeParam && req.url) {
-    const pathPart = req.url.split('?')[0].replace('/api/clip/', '').replace('/api/clip', '').trim()
-    if (/^\d{6}$/.test(pathPart)) {
+    const pathPart = normalizeCode(req.url.split('?')[0].replace('/api/clip/', '').replace('/api/clip', ''))
+    if (isValidCode(pathPart)) {
       codeParam = pathPart
     }
   }
 
   // get clip
   if (req.method === 'GET') {
-    if (!codeParam || !/^\d{6}$/.test(codeParam)) {
-      return res.status(400).json({ success: false, error: 'Please provide a valid 6-digit numeric code' })
+    if (!codeParam || !isValidCode(codeParam)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Please provide a valid code (3–24 letters, numbers, - or _)',
+      })
     }
 
-    // memory fetch
-    let clip = memoryClips.get(codeParam) || null
+    // memory -> tmp -> redis fetch
+    let clip = memoryClips.get(codeParam) || getFromTmp(codeParam) || null
 
     // redis fetch
     if (!clip) {
       clip = await getFromRedis(`clip:${codeParam}`)
+      if (clip) {
+        memoryClips.set(codeParam, clip)
+        saveToTmp(codeParam, clip)
+      }
     }
 
     if (!clip) {
@@ -209,6 +270,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (clip.expiresAt > 0 && clip.expiresAt < Date.now()) {
       memoryClips.delete(codeParam)
+      deleteFromTmp(codeParam)
       await deleteFromRedis(`clip:${codeParam}`)
       return res.status(404).json({ success: false, error: 'Clip has expired' })
     }
@@ -216,6 +278,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // burn clip
     if (clip.burnAfterRead) {
       memoryClips.delete(codeParam)
+      deleteFromTmp(codeParam)
       await deleteFromRedis(`clip:${codeParam}`)
     }
 
@@ -224,8 +287,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // remove clip
   if (req.method === 'DELETE') {
-    if (codeParam && /^\d{6}$/.test(codeParam)) {
+    if (codeParam && isValidCode(codeParam)) {
       memoryClips.delete(codeParam)
+      deleteFromTmp(codeParam)
       await deleteFromRedis(`clip:${codeParam}`)
     }
     return res.status(200).json({ success: true })

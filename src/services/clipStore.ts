@@ -169,6 +169,16 @@ export function clearAllHistory(): void {
   }
 }
 
+export const CLIP_CODE_REGEX = /^[a-zA-Z0-9_-]{3,24}$/
+
+export function normalizeClipCode(code: string): string {
+  return code.trim().toLowerCase()
+}
+
+export function isValidClipCode(code: string): boolean {
+  return CLIP_CODE_REGEX.test(normalizeClipCode(code))
+}
+
 // Generate unique 6-digit code
 export function generateRandomCode(): string {
   return Math.floor(100000 + Math.random() * 900000).toString()
@@ -334,8 +344,14 @@ async function fetchViaPeer(code: string, timeoutMs = 3500): Promise<ClipItem | 
 
 // Send / Create Clip
 export async function sendClip(clipData: Omit<ClipItem, 'createdAt'>): Promise<ClipItem> {
+  const normalizedCode = normalizeClipCode(clipData.code)
+  if (!isValidClipCode(normalizedCode)) {
+    throw new Error('Code must be 3–24 characters using letters, numbers, - or _')
+  }
+
   const fullClip: ClipItem = {
     ...clipData,
+    code: normalizedCode,
     createdAt: Date.now(),
   }
 
@@ -359,10 +375,10 @@ export async function sendClip(clipData: Omit<ClipItem, 'createdAt'>): Promise<C
     }
   }
 
-  // host p2p
+  // host p2p (secondary direct stream for large files while tab is open)
   setupPeerHost(fullClip)
 
-  // cloud upload
+  // cloud upload (persists even after host/sender tab is closed)
   const totalSerializedSize = JSON.stringify(fullClip).length
   if (totalSerializedSize <= 4.2 * 1024 * 1024) {
     try {
@@ -375,8 +391,14 @@ export async function sendClip(clipData: Omit<ClipItem, 'createdAt'>): Promise<C
       if (res.ok) {
         const data = await res.json()
         if (data.success && data.clip) {
-          addClipHistory(data.clip, 'sent')
-          return data.clip
+          const cloudClip: ClipItem = {
+            ...data.clip,
+            cloudSaved: true,
+            storageMode: data.storageMode,
+          }
+          saveLocalClip(cloudClip)
+          addClipHistory(cloudClip, 'sent')
+          return cloudClip
         }
       }
     } catch {
@@ -384,16 +406,17 @@ export async function sendClip(clipData: Omit<ClipItem, 'createdAt'>): Promise<C
     }
   }
 
-  // large payload
-  addClipHistory(fullClip, 'sent')
-  return fullClip
+  // large payload or cloud unreachable
+  const localOnlyClip: ClipItem = { ...fullClip, cloudSaved: false }
+  addClipHistory(localOnlyClip, 'sent')
+  return localOnlyClip
 }
 
-// Retrieve Clip by 6-digit Code
+// Retrieve Clip by 6-digit or custom easy code
 export async function retrieveClip(code: string): Promise<ClipItem> {
-  const cleanCode = code.trim()
-  if (!cleanCode || cleanCode.length !== 6) {
-    throw new Error('Please enter a valid 6-digit code')
+  const cleanCode = normalizeClipCode(code)
+  if (!cleanCode || !isValidClipCode(cleanCode)) {
+    throw new Error('Please enter a valid code (3–24 letters, numbers, - or _)')
   }
 
   // local lookup
@@ -409,7 +432,7 @@ export async function retrieveClip(code: string): Promise<ClipItem> {
 
   // history lookup
   const history = getClipHistory()
-  const historyItem = history.find((h) => h.code === cleanCode)
+  const historyItem = history.find((h) => normalizeClipCode(h.code) === cleanCode)
   if (historyItem) {
     if (historyItem.clipData && (!historyItem.clipData.expiresAt || historyItem.clipData.expiresAt > Date.now())) {
       return historyItem.clipData
@@ -433,9 +456,9 @@ export async function retrieveClip(code: string): Promise<ClipItem> {
     }
   }
 
-  // cloud fetch
+  // cloud fetch (works even when host/sender tab is closed)
   try {
-    const res = await fetch(`/api/clip/${cleanCode}`)
+    const res = await fetch(`/api/clip/${encodeURIComponent(cleanCode)}`)
     if (res.ok) {
       const data = await res.json()
       if (data.success && data.clip) {

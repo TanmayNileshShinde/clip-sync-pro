@@ -1,5 +1,36 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const CODE_REGEX = /^[a-zA-Z0-9_-]{3,24}$/
+const DEV_STORE_PATH = path.resolve(process.cwd(), '.clips-dev-store.json')
+
+function loadDevClips(map: Map<string, ClipPayload>) {
+  try {
+    if (!fs.existsSync(DEV_STORE_PATH)) return
+    const raw = JSON.parse(fs.readFileSync(DEV_STORE_PATH, 'utf-8')) as Record<string, ClipPayload>
+    for (const [k, v] of Object.entries(raw)) {
+      if (!v.expiresAt || v.expiresAt > Date.now()) {
+        map.set(k, v)
+      }
+    }
+  } catch {
+    // ignore dev store read errors
+  }
+}
+
+function saveDevClips(map: Map<string, ClipPayload>) {
+  try {
+    const obj: Record<string, ClipPayload> = {}
+    for (const [k, v] of map.entries()) {
+      obj[k] = v
+    }
+    fs.writeFileSync(DEV_STORE_PATH, JSON.stringify(obj), 'utf-8')
+  } catch {
+    // ignore dev store write errors
+  }
+}
 
 interface ClipPayload {
   code: string
@@ -27,8 +58,9 @@ interface ClipPayload {
   createdAt: number
 }
 
-// In-memory clip store for dev server & local network
+// Persistent clip store for dev server & local network (survives tab closes & restarts)
 const clips = new Map<string, ClipPayload>()
+loadDevClips(clips)
 
 function clipApiPlugin(): Plugin {
   return {
@@ -37,11 +69,14 @@ function clipApiPlugin(): Plugin {
       // Periodic cleanup of expired clips (only active in dev server, unref'd so it never hangs)
       const cleanupTimer = setInterval(() => {
         const now = Date.now()
+        let changed = false
         for (const [code, clip] of clips.entries()) {
           if (clip.expiresAt > 0 && clip.expiresAt < now) {
             clips.delete(code)
+            changed = true
           }
         }
+        if (changed) saveDevClips(clips)
       }, 30000)
       if (cleanupTimer.unref) cleanupTimer.unref()
 
@@ -75,9 +110,16 @@ function clipApiPlugin(): Plugin {
             try {
               const body = Buffer.concat(chunks).toString('utf-8')
               const data = JSON.parse(body) as Partial<ClipPayload>
-              let code = data.code?.trim() || ''
+              let code = (data.code || '').trim().toLowerCase()
 
-              if (!code || code.length !== 6 || isNaN(Number(code))) {
+              if (code && !CODE_REGEX.test(code)) {
+                res.statusCode = 400
+                res.setHeader('Content-Type', 'application/json')
+                res.end(JSON.stringify({ success: false, error: 'Code must be 3–24 characters (letters, numbers, - or _)' }))
+                return
+              }
+
+              if (!code) {
                 // Generate a random 6-digit number
                 do {
                   code = Math.floor(100000 + Math.random() * 900000).toString()
@@ -102,10 +144,11 @@ function clipApiPlugin(): Plugin {
               }
 
               clips.set(code, clip)
+              saveDevClips(clips)
 
               res.setHeader('Content-Type', 'application/json')
               res.statusCode = 200
-              res.end(JSON.stringify({ success: true, code, clip }))
+              res.end(JSON.stringify({ success: true, code, clip, storageMode: 'local' }))
             } catch (err: unknown) {
               res.statusCode = 400
               res.setHeader('Content-Type', 'application/json')
@@ -127,10 +170,11 @@ function clipApiPlugin(): Plugin {
             }
           }
 
+          code = code.toLowerCase()
           res.setHeader('Content-Type', 'application/json')
-          if (!code || code.length !== 6) {
+          if (!code || !CODE_REGEX.test(code)) {
             res.statusCode = 400
-            res.end(JSON.stringify({ success: false, error: 'Please provide a 6-digit code' }))
+            res.end(JSON.stringify({ success: false, error: 'Please provide a valid code (3–24 letters, numbers, - or _)' }))
             return
           }
 
@@ -143,6 +187,7 @@ function clipApiPlugin(): Plugin {
 
           if (clip.expiresAt > 0 && clip.expiresAt < Date.now()) {
             clips.delete(code)
+            saveDevClips(clips)
             res.statusCode = 404
             res.end(JSON.stringify({ success: false, error: 'Clip expired' }))
             return
@@ -151,6 +196,7 @@ function clipApiPlugin(): Plugin {
           // If burn after read, delete after this retrieval
           if (clip.burnAfterRead) {
             clips.delete(code)
+            saveDevClips(clips)
           }
 
           res.statusCode = 200
@@ -169,7 +215,8 @@ function clipApiPlugin(): Plugin {
               // Ignore
             }
           }
-          const existed = code ? clips.delete(code) : false
+          const existed = code ? clips.delete(code.toLowerCase()) : false
+          if (existed) saveDevClips(clips)
           res.setHeader('Content-Type', 'application/json')
           res.statusCode = 200
           res.end(JSON.stringify({ success: true, deleted: existed }))
